@@ -454,8 +454,7 @@ func (s *NamespaceTestSuite) TestBlob() {
 	s.blobReceiver.EXPECT().
 		Blob(gomock.Any(), pkgTypes.Level(1000), testNamespaceBase64, commitment).
 		Return(result, nil).
-		MaxTimes(1).
-		MinTimes(1)
+		Times(1)
 
 	s.Require().NoError(s.handler.Blob(c))
 	s.Require().Equal(http.StatusOK, rec.Code)
@@ -469,6 +468,32 @@ func (s *NamespaceTestSuite) TestBlob() {
 	s.Require().Equal(result.Data, blob.Data)
 	s.Require().Equal(commitment, blob.Commitment)
 
+}
+
+func (s *NamespaceTestSuite) TestBlobNotFound() {
+	commitment := "ZeKGjIwsIkFsACD0wtEh/jbzzW+zIPP716VihNpm9T2="
+
+	stream := new(bytes.Buffer)
+	err := json.NewEncoder(stream).Encode(map[string]any{
+		"hash":       testNamespaceBase64,
+		"height":     1000,
+		"commitment": commitment,
+	})
+	s.Require().NoError(err)
+
+	req := httptest.NewRequestWithContext(s.T().Context(), http.MethodPost, "/", stream)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := s.echo.NewContext(req, rec)
+	c.SetPath("/blob")
+
+	s.blobReceiver.EXPECT().
+		Blob(gomock.Any(), pkgTypes.Level(1000), testNamespaceBase64, commitment).
+		Return(nodeTypes.Blob{}, nodeTypes.ErrBlobNotFound).
+		Times(1)
+
+	s.Require().NoError(s.handler.Blob(c))
+	s.Require().Equal(http.StatusNoContent, rec.Code, rec.Body.String())
 }
 
 func (s *NamespaceTestSuite) TestGetLogs() {

@@ -38,7 +38,11 @@ func handleSentry(next echo.HandlerFunc) echo.HandlerFunc {
 			sentry.WithTransactionSource(sentry.SourceURL),
 		}
 
-		transaction := sentry.StartTransaction(ctx.Request().Context(),
+		reqCtx := ctx.Request().Context()
+		if !sentry.HasHubOnContext(reqCtx) {
+			reqCtx = sentry.SetHubOnContext(reqCtx, hub)
+		}
+		transaction := sentry.StartTransaction(reqCtx,
 			fmt.Sprintf("%s %s", req.Method, req.URL.Path),
 			options...,
 		)
@@ -48,7 +52,8 @@ func handleSentry(next echo.HandlerFunc) echo.HandlerFunc {
 		}()
 
 		req = req.WithContext(transaction.Context())
-		sentry.ConfigureScope(func(scope *sentry.Scope) {
+		// Configure the request's own hub: the global scope is shared by all requests.
+		hub.ConfigureScope(func(scope *sentry.Scope) {
 			scope.SetUser(sentry.User{
 				IPAddress: ctx.RealIP(),
 			})

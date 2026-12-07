@@ -5,6 +5,7 @@ package blob
 
 import (
 	context "context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -50,11 +51,7 @@ func (c *Celenium) Blobs(ctx context.Context, height pkgTypes.Level, hash ...str
 		return nil, err
 	}
 	if response.Status().IsError() {
-		str, err := response.Body().AsString()
-		if err != nil {
-			return nil, errors.Wrap(err, "reading error message")
-		}
-		return nil, errors.New(str)
+		return nil, responseError(response)
 	}
 	var blobs []types.Blob
 	err = response.Body().AsJSON(&blobs)
@@ -77,13 +74,31 @@ func (c *Celenium) Blob(ctx context.Context, height pkgTypes.Level, hash, commit
 		return types.Blob{}, err
 	}
 	if response.Status().IsError() {
-		str, err := response.Body().AsString()
-		if err != nil {
-			return types.Blob{}, errors.Wrap(err, "reading error message")
-		}
-		return types.Blob{}, errors.New(str)
+		return types.Blob{}, responseError(response)
 	}
 	var blob types.Blob
 	err = response.Body().AsJSON(&blob)
 	return blob, err
+}
+
+// celenium-blobs reports a missing blob as an error with the SQL "no rows" message.
+func responseError(response *fastshot.Response) error {
+	code := response.Status().Code()
+	str, err := response.Body().AsString()
+	if err != nil {
+		return errors.Wrapf(err, "celenium blobs: status %d: reading error message", code)
+	}
+
+	var body struct {
+		Message string `json:"message"`
+	}
+	msg := strings.TrimSpace(str)
+	if err := json.Unmarshal([]byte(msg), &body); err == nil && body.Message != "" {
+		msg = body.Message
+	}
+
+	if response.Status().IsNotFound() || strings.Contains(msg, "no rows in result set") {
+		return errors.Wrap(types.ErrBlobNotFound, msg)
+	}
+	return errors.Errorf("celenium blobs: status %d: %s", code, msg)
 }

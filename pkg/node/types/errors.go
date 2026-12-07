@@ -9,4 +9,5 @@ import "errors"
 var (
 	ErrRequest        = errors.New("request error")
 	ErrParamsNotFound = errors.New("params not found")
+	ErrBlobNotFound   = errors.New("blob not found")
 )

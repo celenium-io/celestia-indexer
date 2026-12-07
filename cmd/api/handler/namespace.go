@@ -21,8 +21,10 @@ import (
 	"github.com/celenium-io/celestia-indexer/internal/storage"
 	testsuite "github.com/celenium-io/celestia-indexer/internal/test_suite"
 	"github.com/celenium-io/celestia-indexer/pkg/node"
+	nodeTypes "github.com/celenium-io/celestia-indexer/pkg/node/types"
 	"github.com/celestiaorg/celestia-app/v11/pkg/proof"
 	"github.com/labstack/echo/v4"
+	"github.com/pkg/errors"
 )
 
 type NamespaceHandler struct {
@@ -470,7 +472,10 @@ func (handler *NamespaceHandler) Blob(c echo.Context) error {
 
 	blob, err := handler.blob.Blob(c.Request().Context(), req.Height, req.Hash, req.Commitment)
 	if err != nil {
-		return internalServerError(c, err)
+		if errors.Is(err, nodeTypes.ErrBlobNotFound) {
+			return c.NoContent(http.StatusNoContent)
+		}
+		return handleError(c, err, handler.blobLogs)
 	}
 
 	response, err := responses.NewBlob(blob)
