@@ -11,6 +11,7 @@ import (
 	"github.com/celenium-io/celestia-indexer/pkg/types"
 	"github.com/celestiaorg/celestia-app/v11/pkg/appconsts"
 	"github.com/celestiaorg/celestia-app/v11/pkg/da"
+	fibretypes "github.com/celestiaorg/celestia-app/v11/x/fibre/types"
 	square "github.com/celestiaorg/go-square/v4"
 	"github.com/celestiaorg/go-square/v4/share"
 
@@ -447,9 +448,9 @@ func (handler *BlockHandler) BlockODS(c echo.Context) error {
 		return handleError(c, err, handler.block)
 	}
 
-	classifiedTxs := make([]square.ClassifiedTx, len(block.Block.Txs))
-	for i := range block.Block.Txs {
-		classifiedTxs[i] = square.NewClassifiedTx(block.Block.Txs[i])
+	classifiedTxs, err := fibretypes.ClassifyTxs(block.Block.Txs)
+	if err != nil {
+		return internalServerError(c, err)
 	}
 	dataSquare, err := square.Construct(
 		classifiedTxs,

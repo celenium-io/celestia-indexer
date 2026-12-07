@@ -12,6 +12,7 @@ import (
 
 	"github.com/celestiaorg/celestia-app/v11/pkg/appconsts"
 	"github.com/celestiaorg/celestia-app/v11/pkg/da"
+	fibretypes "github.com/celestiaorg/celestia-app/v11/x/fibre/types"
 	"github.com/celestiaorg/go-square/v4/share"
 
 	"github.com/celenium-io/celestia-indexer/pkg/types"
@@ -733,9 +734,9 @@ func (handler *NamespaceHandler) BlobProofs(c echo.Context) error {
 		return handleError(c, err, handler.namespace)
 	}
 
-	txs := make([]square.ClassifiedTx, len(block.Block.Txs))
-	for i := range block.Block.Txs {
-		txs[i] = square.NewClassifiedTx(block.Block.Txs[i])
+	txs, err := fibretypes.ClassifyTxs(block.Block.Txs)
+	if err != nil {
+		return internalServerError(c, err)
 	}
 	dataSquare, err := square.Construct(
 		txs,
