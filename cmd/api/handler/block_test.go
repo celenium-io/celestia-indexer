@@ -14,6 +14,11 @@ import (
 	"testing"
 	"time"
 
+	fibretypes "github.com/celestiaorg/celestia-app/v11/x/fibre/types"
+	"github.com/celestiaorg/go-square/v4/share"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+	cosmostx "github.com/cosmos/cosmos-sdk/types/tx"
+
 	nodeMock "github.com/celenium-io/celestia-indexer/pkg/node/mock"
 	pkgTypes "github.com/celenium-io/celestia-indexer/pkg/types"
 
@@ -568,6 +573,85 @@ func (s *BlockTestSuite) TestBlockODS() {
 
 	s.Require().EqualValues(4, ods.Width)
 	s.Require().Len(ods.Items, 4)
+}
+
+// newTestFibreTx builds a minimal MsgPayForFibre tx; the square only needs its system blob fields.
+func newTestFibreTx(t *testing.T) []byte {
+	t.Helper()
+
+	ns := share.MustNewV0Namespace([]byte("fibretest1"))
+	msg := fibretypes.MsgPayForFibre{
+		Signer: "celestia1um9qt0zuel0f4krezvuz4ka443k2hw5pgx42fn",
+		PaymentPromise: fibretypes.PaymentPromise{
+			Namespace:  ns.Bytes(),
+			Commitment: make([]byte, share.FibreCommitmentSize),
+		},
+	}
+	msgBytes, err := msg.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := cosmostx.TxBody{
+		Messages: []*codectypes.Any{{TypeUrl: fibretypes.MsgPayForFibreTypeURL, Value: msgBytes}},
+	}
+	bodyBytes, err := body.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := cosmostx.TxRaw{BodyBytes: bodyBytes}
+	txBytes, err := raw.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return txBytes
+}
+
+func (s *BlockTestSuite) TestBlockODSWithFibreTx() {
+	req := httptest.NewRequestWithContext(s.T().Context(), http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	c := s.echo.NewContext(req, rec)
+	c.SetPath("/block/:height/ods")
+	c.SetParamNames("height")
+	c.SetParamValues("100")
+
+	s.blockStats.EXPECT().
+		ByHeight(gomock.Any(), pkgTypes.Level(100)).
+		Return(testBlockStats, nil).
+		Times(1)
+
+	// normal tx, PFB, PFF: PFF after PFB used to fail as "normal tx after blob tx"
+	txs := [][]byte{testTxBytes, newTestFibreTx(s.T())}
+	normal, err := base64.StdEncoding.DecodeString("CpkBCpYBChwvY29zbW9zLmJhbmsudjFiZXRhMS5Nc2dTZW5kEnYKL2NlbGVzdGlhMW5lNGhsMHZqczJmcjVtbXprYWF2YXFlOWtrODdlbmU5YXp5bjVsEi9jZWxlc3RpYTFram15N3Zoeno5NTRycWUyOTNmeGdjNjN1anF5eTBubmUwemtrahoSCgR1dGlhEgoxOTQzMTMwNDI0EmgKUQpGCh8vY29zbW9zLmNyeXB0by5zZWNwMjU2azEuUHViS2V5EiMKIQOyjTDvB2Ur253W9bSWnQjNXUSEKQLqXmGJAIbEsGlBmxIECgIIARjNExITCg0KBHV0aWESBTI1MDAwEJChDxpAImupFuuJjoWgZXJvdIvRhuIPUcu4d4NfScVAnlH2974PIOnVljFM4rmYcSQt3U9IHDxg1HN4cF5h6lZrXVURoQ==")
+	s.Require().NoError(err)
+	txs = append([][]byte{normal}, txs...)
+
+	s.node.EXPECT().
+		Block(gomock.Any(), pkgTypes.Level(100)).
+		Return(pkgTypes.ResultBlock{
+			Block: &pkgTypes.Block{
+				Data: pkgTypes.Data{
+					Txs: txs,
+				},
+			},
+		}, nil).
+		Times(1)
+
+	s.Require().NoError(s.handler.BlockODS(c))
+	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+
+	var ods responses.ODS
+	err = json.NewDecoder(rec.Body).Decode(&ods)
+	s.Require().NoError(err)
+
+	fibreNs := base64.StdEncoding.EncodeToString(share.MustNewV0Namespace([]byte("fibretest1")).Bytes())
+	var found bool
+	for _, item := range ods.Items {
+		if item.Namespace == fibreNs {
+			found = true
+			s.Require().Equal(responses.DefaultNamespace, item.Type)
+		}
+	}
+	s.Require().True(found, "fibre system blob is missing in ODS")
 }
 
 func (s *BlockTestSuite) TestEmptyBlockODS() {

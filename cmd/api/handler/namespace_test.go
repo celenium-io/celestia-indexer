@@ -916,3 +916,44 @@ func (s *NamespaceTestSuite) TestBlobProofs() {
 		base64.StdEncoding.EncodeToString(proofs[1].Nodes[1]),
 	)
 }
+
+func (s *NamespaceTestSuite) TestBlobProofsWithFibreTx() {
+	commitment := "hozWHUsckMXdBhBO15TLrib4rOtpgNu/Hyu225gjFLI="
+	namespaceBase64 := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAVklBAAAAAAA="
+	blockHeight := pkgTypes.Level(2892352)
+	txs := [][]byte{testTxBytes, newTestFibreTx(s.T())}
+
+	proofReq := map[string]any{
+		"hash":       namespaceBase64,
+		"height":     blockHeight,
+		"commitment": commitment,
+	}
+	stream := new(bytes.Buffer)
+	err := json.NewEncoder(stream).Encode(proofReq)
+	s.Require().NoError(err)
+
+	req := httptest.NewRequestWithContext(s.T().Context(), http.MethodPost, "/", stream)
+	rec := httptest.NewRecorder()
+	c := s.echo.NewContext(req, rec)
+	c.SetPath("/blob/proofs")
+
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+
+	s.node.EXPECT().
+		Block(gomock.Any(), blockHeight).
+		Return(pkgTypes.ResultBlock{
+			Block: &pkgTypes.Block{
+				Data: pkgTypes.Data{
+					Txs: txs,
+				},
+			},
+		}, nil)
+
+	s.Require().NoError(s.handler.BlobProofs(c))
+	s.Require().Equal(http.StatusOK, rec.Code)
+
+	var proofs []*proof.NMTProof
+	err = json.NewDecoder(rec.Body).Decode(&proofs)
+	s.Require().NoError(err)
+	s.Require().NotEmpty(proofs)
+}

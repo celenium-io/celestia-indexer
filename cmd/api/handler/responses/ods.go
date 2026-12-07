@@ -117,8 +117,9 @@ func GetBlobShareIndexes(
 	}
 
 	for shareIndex, s := range shares {
+		// v2 shares are fibre system blobs, never PFB blobs
 		if s.Version() > 1 {
-			return 0, 0, errors.New("unsupported share version")
+			continue
 		}
 
 		if s.IsPadding() {
